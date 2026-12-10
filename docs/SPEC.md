@@ -131,6 +131,7 @@ and no module imports `cli`. Because `health.py` contains no I/O, it can be test
 - `RepoRef` parses `owner/name` and GitHub URLs, and rejects anything else with a clear message.
 - `GitHubClient.get_repo()` returns a `Repo` model, and the result is shown in a Rich panel.
 - A 404 prints "repo not found" and exits 3. A network error gives a friendly message. Anonymous mode prints a warning.
+- Token lookup (env `GITHUB_TOKEN`, then `gh auth token`, then anonymous) lives in `auth.py`.
 - Tests: model parsing from a fixture; respx tests for 200, 404 and 403 (rate limit); a CLI output test.
 
 **M2: Health signals and score**
@@ -145,7 +146,7 @@ and no module imports `cli`. Because `health.py` contains no I/O, it can be test
 - Tests: partial failure; the concurrency bound is respected; retry counts and backoff.
 
 **M4: Config, watchlist, cache and token**
-- The `watchlist` commands work, `status --fail-under` sets the exit code, and the token is resolved in the order from §4.
+- The `watchlist` commands work and `status --fail-under` sets the exit code. (Token lookup was brought forward into M1.)
 - The disk cache uses a TTL. `--no-cache` and `cache clear` work.
 - Tests: config round-trip in `tmp_path`; env override via `monkeypatch`; cache hit, miss and expiry with an injected clock.
 
