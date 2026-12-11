@@ -14,8 +14,10 @@ from repopulse.errors import (
     NetworkError,
     RateLimitError,
     RepoNotFoundError,
+    ServerError,
 )
 from repopulse.models import PullRequest, Release, Repo, RepoRef, WorkflowRun
+from repopulse.retry import retry
 
 API_URL = "https://api.github.com"
 PAGE_SIZE = 100  # the most items GitHub returns per page
@@ -115,6 +117,7 @@ class GitHubClient:
             url = response.links.get("next", {}).get("url")
 
     # --- internals ---
+    @retry(attempts=3, base_delay=0.5)  # network blips and 5xx answers get 2 more tries
     async def _get(self, path: str, params: QueryParams | None = None) -> httpx.Response:
         """GET a path; turn low-level failures into our own friendly errors."""
         try:
@@ -132,6 +135,8 @@ class GitHubClient:
         ):
             reset = int(response.headers.get("x-ratelimit-reset", "0"))
             raise RateLimitError(datetime.fromtimestamp(reset, tz=UTC))
+        if response.status_code >= 500:
+            raise ServerError(f"GitHub had a server problem ({response.status_code}).")
         return response
 
     @staticmethod

@@ -78,3 +78,15 @@ def make_snapshot(
         open_prs_capped=capped,
         latest_ci_run=ci,
     )
+
+
+@pytest.fixture(autouse=True)
+def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Retries must not really sleep in tests. Returns the list of requested delays."""
+    delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        delays.append(seconds)
+
+    monkeypatch.setattr("repopulse.retry._sleep", fake_sleep)
+    return delays

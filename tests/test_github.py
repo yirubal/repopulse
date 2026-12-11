@@ -99,3 +99,36 @@ async def test_pagination_stops_at_max_pages(respx_mock: respx.MockRouter) -> No
         prs = await github.list_open_prs(REF, limit=200)  # 200 / 100 per page = 2 pages
     assert len(prs) == 2
     assert route.call_count == 2
+
+
+async def test_server_error_is_retried_then_succeeds(
+    respx_mock: respx.MockRouter, repo_json: Any
+) -> None:
+    route = respx_mock.get(URL).mock(
+        side_effect=[httpx.Response(502), httpx.Response(200, json=repo_json)]
+    )
+    async with GitHubClient() as github:
+        repo = await github.get_repo(REF)
+    assert repo.full_name == "encode/httpx"
+    assert route.call_count == 2
+
+
+async def test_dropped_connection_is_retried(respx_mock: respx.MockRouter, repo_json: Any) -> None:
+    # The exact failure we saw on a slow network during M2.
+    route = respx_mock.get(URL).mock(
+        side_effect=[
+            httpx.RemoteProtocolError("Server disconnected"),
+            httpx.Response(200, json=repo_json),
+        ]
+    )
+    async with GitHubClient() as github:
+        await github.get_repo(REF)
+    assert route.call_count == 2
+
+
+async def test_not_found_is_not_retried(respx_mock: respx.MockRouter) -> None:
+    route = respx_mock.get(URL).mock(return_value=httpx.Response(404))
+    async with GitHubClient() as github:
+        with pytest.raises(RepoNotFoundError):
+            await github.get_repo(REF)
+    assert route.call_count == 1

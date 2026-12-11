@@ -37,4 +37,8 @@ class NetworkError(RepopulseError):
 
 
 class GitHubAPIError(RepopulseError):
-    """Any other unexpected answer from GitHub (e.g. 500)."""
+    """Any other unexpected answer from GitHub."""
+
+
+class ServerError(GitHubAPIError):
+    """GitHub itself had a problem (5xx). Usually temporary, so worth retrying."""
