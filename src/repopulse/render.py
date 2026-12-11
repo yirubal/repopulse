@@ -7,8 +7,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from repopulse.health import HealthReport, Level
-from repopulse.models import Snapshot
+from repopulse.health import HealthReport, Level, Thresholds, count_stale_prs
+from repopulse.models import Snapshot, WorkflowRun
 
 _ICONS = {Level.GOOD: "[green]✔[/]", Level.WARN: "[yellow]⚠[/]", Level.BAD: "[red]✖[/]"}
 
@@ -30,6 +30,17 @@ def time_ago(moment: datetime | None, now: datetime) -> str:
             count = seconds // size
             return f"{count} {unit}{'s' if count != 1 else ''} ago"
     return "just now"
+
+
+def short_age(moment: datetime | None, now: datetime) -> str:
+    """Compact age for tables, e.g. '9h', '3d', '2mo', '1y' (like `docker ps`)."""
+    if moment is None:
+        return "–"
+    seconds = int((now - moment).total_seconds())
+    for suffix, size in (("y", 365 * 86400), ("mo", 30 * 86400), ("d", 86400), ("h", 3600)):
+        if seconds >= size:
+            return f"{seconds // size}{suffix}"
+    return "now"
 
 
 def score_style(score: int) -> str:
@@ -78,3 +89,55 @@ def snapshot_view(snap: Snapshot, report: HealthReport, now: datetime) -> Panel:
         subtitle=repo.html_url,
         expand=False,
     )
+
+
+def ci_cell(run: WorkflowRun | None) -> str:
+    if run is None:
+        return "[dim]?[/]"
+    if run.conclusion == "success":
+        return "[green]✔[/]"
+    if run.conclusion is None:
+        return "[cyan]…[/]"  # still running
+    if run.conclusion in {"failure", "timed_out", "startup_failure"}:
+        return "[red]✖[/]"
+    return f"[yellow]{run.conclusion}[/]"
+
+
+def compare_table(
+    scored: list[tuple[Snapshot, HealthReport]],
+    now: datetime,
+    thresholds: Thresholds | None = None,
+) -> Table:
+    """One row per repo, healthiest first. `scored` holds (snapshot, report) pairs."""
+    t = thresholds or Thresholds()
+    table = Table(title="Repository health", title_justify="left")
+    table.add_column("#", justify="right", style="dim")
+    table.add_column("Repo", style="bold", no_wrap=True)  # never split a repo name
+    table.add_column("Score", justify="right")
+    table.add_column("Stars", justify="right")
+    table.add_column("Pushed", justify="right")
+    table.add_column("Release", justify="right")
+    table.add_column("Open PRs", justify="right")
+    table.add_column("Stale PRs", justify="right")
+    table.add_column("CI", justify="center")
+
+    ranked = sorted(scored, key=lambda pair: pair[1], reverse=True)  # uses HealthReport.__lt__
+    for rank, (snap, report) in enumerate(ranked, start=1):
+        if report.archived:
+            score = "[bold red]archived[/]"
+        else:
+            score = f"[{score_style(report.score)}]{report.score}[/]"
+        release = snap.latest_release
+        stale = count_stale_prs(snap, now, t)
+        table.add_row(
+            str(rank),
+            snap.repo.full_name,
+            score,
+            f"{snap.repo.stars:,}",
+            short_age(snap.repo.pushed_at, now),
+            short_age(release.published_at, now) if release else "[dim]none[/]",
+            f"{len(snap.open_prs):,}{'+' if snap.open_prs_capped else ''}",
+            f"[yellow]{stale}[/]" if stale else "0",
+            ci_cell(snap.latest_ci_run),
+        )
+    return table

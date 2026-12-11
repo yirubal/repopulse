@@ -89,16 +89,20 @@ def check_release(snap: Snapshot, now: datetime, t: Thresholds) -> list[Finding]
     return [Finding(Level.GOOD, f"Recent release: {release.tag_name} ({days} days ago)")]
 
 
-def check_stale_prs(snap: Snapshot, now: datetime, t: Thresholds) -> list[Finding]:
+def count_stale_prs(snap: Snapshot, now: datetime, t: Thresholds) -> int:
+    """Open, non-draft PRs nobody has touched for more than `stale_pr_days`."""
     # Draft PRs are work in progress, so nobody is "ignoring" them.
-    stale = [
-        pr
+    return sum(
+        1
         for pr in snap.open_prs
         if not pr.draft and _days_since(pr.updated_at, now) > t.stale_pr_days
-    ]
-    if not stale:
+    )
+
+
+def check_stale_prs(snap: Snapshot, now: datetime, t: Thresholds) -> list[Finding]:
+    count = count_stale_prs(snap, now, t)
+    if count == 0:
         return [Finding(Level.GOOD, "No stale pull requests")]
-    count = len(stale)
     level = Level.WARN if count < 5 else Level.BAD
     message = (
         f"{count} pull request{'s' if count != 1 else ''} untouched for {t.stale_pr_days}+ days"

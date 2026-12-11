@@ -142,7 +142,7 @@ and no module imports `cli`. Because `health.py` contains no I/O, it can be test
 **M3: `compare` and concurrency**
 - N repos are fetched concurrently, bounded by a semaphore. A progress bar is shown on stderr, and results are sorted by score.
 - A failed repo appears as an error row while the others still render. The `@retry` decorator is in place.
-- `scripts/bench.py` compares sequential and concurrent fetching, and the numbers are recorded in the README.
+- `scripts/bench.py` compares sequential and concurrent fetching. (Numbers to be recorded on a healthy connection: the first run was on a degraded link, ~0.1–80 KB/s, where concurrency could not help.)
 - Tests: partial failure; the concurrency bound is respected; retry counts and backoff.
 
 **M4: Config, watchlist, cache and token**
@@ -164,6 +164,7 @@ and no module imports `cli`. Because `health.py` contains no I/O, it can be test
 ## 7. Stretch (after v0.1)
 - `status --live`: a dashboard that refreshes itself (Rich `Live`).
 - ETag conditional requests.
+- Smaller downloads: the REST PR list is ~1 MB per 100 PRs uncompressed, while we only need `updated_at` and `draft`. Options: Search API counts (`is:pr is:open`, `updated:<date`) or one GraphQL query per repo (needs a token).
 - `scan PATH`: offline report on a local repo (TODO/FIXME counts, lines per language), built as a generator pipeline.
 - A scheduled GitHub Action that posts a weekly Markdown report as an issue.
 - Phase 5 tie-in: expose `repo` and `compare` as MCP tools.

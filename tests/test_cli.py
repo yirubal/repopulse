@@ -52,3 +52,24 @@ def test_anonymous_mode_warns(
     result = runner.invoke(app, ["repo", "encode/httpx"])
     assert result.exit_code == 0
     assert "anonymous mode" in result.stderr
+
+
+def test_compare_shows_table(github_api: respx.MockRouter) -> None:
+    result = runner.invoke(app, ["compare", "encode/httpx"])
+    assert result.exit_code == 0
+    assert "Repository health" in result.stdout
+    assert "encode/httpx" in result.stdout
+
+
+def test_compare_partial_failure_still_shows_good_repos(github_api: respx.MockRouter) -> None:
+    github_api.get(path="/repos/nobody/nothing").mock(return_value=httpx.Response(404))
+    result = runner.invoke(app, ["compare", "encode/httpx", "nobody/nothing"])
+    assert result.exit_code == 3  # something failed -> scripts can notice
+    assert "encode/httpx" in result.stdout  # ...but the good repo is still reported
+    assert "nobody/nothing" in result.stderr
+    assert "was not found" in result.stderr
+
+
+def test_compare_bad_input_exits_2() -> None:
+    result = runner.invoke(app, ["compare", "encode/httpx", "oops"])
+    assert result.exit_code == 2
