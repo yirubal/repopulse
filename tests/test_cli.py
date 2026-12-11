@@ -199,3 +199,14 @@ def test_unwritable_out_path_exits_2(github_api: respx.MockRouter, tmp_path: Pat
 def test_unknown_format_exits_2() -> None:
     result = runner.invoke(app, ["repo", "encode/httpx", "-f", "yaml"])
     assert result.exit_code == 2
+
+
+def test_python_dash_m_works() -> None:
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-m", "repopulse", "--version"], capture_output=True, text=True
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == f"repopulse {__version__}"

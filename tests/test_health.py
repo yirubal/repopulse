@@ -146,3 +146,13 @@ def test_reports_sort_worst_first() -> None:
     reports = [HealthReport("b", 90, ()), HealthReport("a", 40, ()), HealthReport("c", 90, ())]
     assert [r.full_name for r in sorted(reports)] == ["a", "b", "c"]
     assert HealthReport("x", 50, ()) <= HealthReport("x", 50, ())
+
+
+@pytest.mark.parametrize(
+    ("pushed_days_ago", "text"),
+    [(0, "last push today"), (1, "last push 1 day ago"), (5, "last push 5 days ago")],
+)
+def test_messages_use_correct_plurals(pushed_days_ago: int, text: str) -> None:
+    snap = make_snapshot(repo=make_repo(pushed_at=days_ago(pushed_days_ago)))
+    [finding] = check_activity(snap, NOW, T)
+    assert text in finding.message
