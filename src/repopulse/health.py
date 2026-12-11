@@ -110,7 +110,7 @@ def check_stale_prs(snap: Snapshot, now: datetime, t: Thresholds) -> list[Findin
     return [Finding(level, message, min(25, 3 * count))]
 
 
-_CI_FAILED = {"failure", "timed_out", "startup_failure"}
+CI_FAILED = {"failure", "timed_out", "startup_failure"}
 
 
 def check_ci(snap: Snapshot, now: datetime, t: Thresholds) -> list[Finding]:
@@ -122,7 +122,7 @@ def check_ci(snap: Snapshot, now: datetime, t: Thresholds) -> list[Finding]:
         return [Finding(Level.GOOD, f"CI passing on {branch}")]
     if run.conclusion is None:
         return [Finding(Level.GOOD, f"CI running on {branch}")]
-    if run.conclusion in _CI_FAILED:
+    if run.conclusion in CI_FAILED:
         return [Finding(Level.BAD, f"CI failing on {branch}", 25)]
     return [Finding(Level.WARN, f"Last CI run on {branch} was {run.conclusion}", 5)]
 

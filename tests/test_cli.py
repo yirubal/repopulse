@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any
 
@@ -148,3 +149,53 @@ def test_broken_config_exits_2(isolated_dirs: Path) -> None:
     result = runner.invoke(app, ["watchlist", "show"])
     assert result.exit_code == 2
     assert "stale_pr_dayz" in result.stderr
+
+
+# ---- output formats ----
+
+
+def test_repo_json_output_is_valid_json(github_api: respx.MockRouter) -> None:
+    result = runner.invoke(app, ["repo", "encode/httpx", "--format", "json"])
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)  # stdout must be ONLY the JSON
+    assert data["repos"][0]["full_name"] == "encode/httpx"
+    assert data["errors"] == []
+
+
+def test_compare_json_includes_errors(github_api: respx.MockRouter) -> None:
+    github_api.get(path="/repos/nobody/nothing").mock(return_value=httpx.Response(404))
+    result = runner.invoke(app, ["compare", "encode/httpx", "nobody/nothing", "-f", "json"])
+    assert result.exit_code == 3
+    data = json.loads(result.stdout)
+    assert [r["full_name"] for r in data["repos"]] == ["encode/httpx"]
+    assert data["errors"][0]["repo"] == "nobody/nothing"
+
+
+def test_markdown_to_file(github_api: respx.MockRouter, tmp_path: Path) -> None:
+    out = tmp_path / "report.md"
+    result = runner.invoke(app, ["compare", "encode/httpx", "-f", "markdown", "-o", str(out)])
+    assert result.exit_code == 0
+    assert result.stdout == ""  # nothing on screen: it went to the file
+    assert "Wrote" in result.stderr
+    assert out.read_text().startswith("# Repository health")
+
+
+def test_table_to_file_has_no_colour_codes(github_api: respx.MockRouter, tmp_path: Path) -> None:
+    out = tmp_path / "report.txt"
+    result = runner.invoke(app, ["repo", "encode/httpx", "-o", str(out)])
+    assert result.exit_code == 0
+    text = out.read_text()
+    assert "encode/httpx" in text
+    assert "\x1b[" not in text  # no terminal colour escape codes
+
+
+def test_unwritable_out_path_exits_2(github_api: respx.MockRouter, tmp_path: Path) -> None:
+    out = tmp_path / "no-such-folder" / "report.md"
+    result = runner.invoke(app, ["repo", "encode/httpx", "-f", "markdown", "-o", str(out)])
+    assert result.exit_code == 2
+    assert "could not write" in result.stderr
+
+
+def test_unknown_format_exits_2() -> None:
+    result = runner.invoke(app, ["repo", "encode/httpx", "-f", "yaml"])
+    assert result.exit_code == 2
