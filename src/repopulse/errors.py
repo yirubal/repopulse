@@ -42,3 +42,9 @@ class GitHubAPIError(RepopulseError):
 
 class ServerError(GitHubAPIError):
     """GitHub itself had a problem (5xx). Usually temporary, so worth retrying."""
+
+
+class ConfigError(RepopulseError):
+    """The config file is broken (bad TOML, unknown setting, invalid value)."""
+
+    exit_code = 2

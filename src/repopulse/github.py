@@ -8,6 +8,7 @@ from typing import Any, Self
 import httpx
 
 from repopulse import __version__
+from repopulse.cache import DiskCache
 from repopulse.errors import (
     AuthError,
     GitHubAPIError,
@@ -32,8 +33,14 @@ class GitHubClient:
     """
 
     def __init__(
-        self, token: str | None = None, *, base_url: str = API_URL, timeout: float = 20.0
+        self,
+        token: str | None = None,
+        *,
+        base_url: str = API_URL,
+        timeout: float = 20.0,
+        cache: DiskCache | None = None,
     ) -> None:
+        self._cache = cache
         headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -117,9 +124,37 @@ class GitHubClient:
             url = response.links.get("next", {}).get("url")
 
     # --- internals ---
-    @retry(attempts=3, base_delay=0.5)  # network blips and 5xx answers get 2 more tries
     async def _get(self, path: str, params: QueryParams | None = None) -> httpx.Response:
-        """GET a path; turn low-level failures into our own friendly errors."""
+        """GET a path, using the disk cache when we have one.
+
+        Only 200 (data) and 404 ("doesn't exist", e.g. no releases) answers are cached;
+        errors are never remembered, so the next run tries again.
+        """
+        url = self._http.build_request("GET", path, params=params).url
+        key = str(url)  # the full URL incl. query string; the token is a header, not in here
+        if self._cache is not None:
+            cached = self._cache.get(key)
+            if cached is not None:
+                return httpx.Response(
+                    cached["status"],
+                    content=cached["body"].encode(),
+                    headers=cached["headers"],
+                    request=httpx.Request("GET", url),
+                )
+
+        response = await self._send(path, params)
+
+        if self._cache is not None and response.status_code in (200, 404):
+            # Keep the Link header: pagination needs it to find the next page.
+            headers = {"link": response.headers["link"]} if "link" in response.headers else {}
+            self._cache.set(
+                key, {"status": response.status_code, "headers": headers, "body": response.text}
+            )
+        return response
+
+    @retry(attempts=3, base_delay=0.5)  # network blips and 5xx answers get 2 more tries
+    async def _send(self, path: str, params: QueryParams | None = None) -> httpx.Response:
+        """Really ask GitHub; turn low-level failures into our own friendly errors."""
         try:
             response = await self._http.get(path, params=params)
         except httpx.TimeoutException as exc:

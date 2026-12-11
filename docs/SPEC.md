@@ -147,7 +147,9 @@ and no module imports `cli`. Because `health.py` contains no I/O, it can be test
 
 **M4: Config, watchlist, cache and token**
 - The `watchlist` commands work and `status --fail-under` sets the exit code. (Token lookup was brought forward into M1.)
-- The disk cache uses a TTL. `--no-cache` and `cache clear` work.
+- The disk cache uses a TTL. `--no-cache` and `cache clear` work. Only 200 and 404 answers are cached (with the `Link` header, so pagination works from the cache); errors never are.
+- Bad config (invalid TOML, unknown key, out-of-range value, invalid repo) is a `ConfigError` with exit code 2.
+- Tests never touch the real config or cache folders (autouse `isolated_dirs` fixture).
 - Tests: config round-trip in `tmp_path`; env override via `monkeypatch`; cache hit, miss and expiry with an injected clock.
 
 **M5: Output formats**

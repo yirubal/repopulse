@@ -30,7 +30,41 @@ repopulse compare encode/httpx psf/requests aio-libs/aiohttp pallets/flask
 └───┴──────────────────┴───────┴────────┴────────┴─────────┴──────────┴───────────┴────┘
 ```
 
-Exit codes: `0` ok · `2` bad input · `3` GitHub/API problem (any repo that could not be fetched).
+### Watchlist and CI gate
+
+```bash
+repopulse watchlist add encode/httpx psf/requests   # saved in your config file
+repopulse watchlist show
+repopulse status                     # check every repo on the watchlist
+repopulse status --fail-under 70     # exit code 1 if any repo scores below 70
+```
+
+### Cache
+
+GitHub answers are saved for 10 minutes, so repeat runs are instant and don't use up your rate limit
+(on a slow connection: 0.9 s from the cache vs 70 s from GitHub).
+
+```bash
+repopulse --no-cache repo encode/httpx   # ignore saved answers for this run
+repopulse cache clear                    # delete all saved answers
+```
+
+### Configuration
+
+`~/.config/repopulse/config.toml` (Linux; `repopulse watchlist show` prints the exact path):
+
+```toml
+watchlist = ["encode/httpx", "psf/requests"]
+stale_pr_days = 14        # a PR untouched this long counts as stale
+inactive_days = 180       # no pushes for this long = inactive
+release_stale_days = 365  # latest release older than this = stale
+cache_ttl_seconds = 600   # 0 turns the cache off
+max_concurrency = 8       # repos fetched at the same time
+```
+
+Any setting can be overridden for one run with an environment variable: `REPOPULSE_STALE_PR_DAYS=30 repopulse status`.
+
+Exit codes: `0` ok · `1` a repo scored below `--fail-under` · `2` bad input or config · `3` GitHub/API problem.
 
 Authentication: repopulse uses `GITHUB_TOKEN` if set, otherwise your GitHub CLI login (`gh auth login`),
 otherwise anonymous mode (60 requests/hour). The token is never printed or stored.
