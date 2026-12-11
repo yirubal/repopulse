@@ -5,20 +5,22 @@ from collections.abc import Callable, Coroutine, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 from rich.console import Console
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
 
-from repopulse import __version__, config, health, render
+from repopulse import __version__, config, health
 from repopulse.auth import resolve_token
 from repopulse.cache import DiskCache
 from repopulse.errors import RepopulseError
+from repopulse.formats import RENDERERS, OutputFormat
 from repopulse.github import GitHubClient
-from repopulse.health import HealthReport
 from repopulse.models import RepoRef, Snapshot
 from repopulse.service import FetchResult, fetch_many, fetch_snapshot
+from repopulse.summary import RunSummary, build_run
 
 app = typer.Typer(
     help="Check the health (the 'pulse') of GitHub repositories.",
@@ -63,6 +65,17 @@ def main(
 ) -> None:
     """Check the health (the 'pulse') of GitHub repositories."""
     ctx.obj = Options(use_cache=not no_cache)
+
+
+# Options shared by repo / compare / status. `Annotated` lets us define them once.
+FormatOption = Annotated[
+    OutputFormat,
+    typer.Option("--format", "-f", case_sensitive=False, help="How to print the results."),
+]
+OutOption = Annotated[
+    Path | None,
+    typer.Option("--out", "-o", dir_okay=False, help="Write to this file instead of the screen."),
+]
 
 
 # ---------- shared helpers ----------
@@ -119,8 +132,8 @@ def _check_many(
     settings: config.Settings,
     cache: DiskCache | None,
     concurrency: int,
-) -> tuple[list[HealthReport], list[tuple[RepoRef, RepopulseError]]]:
-    """Fetch, score and print a table for many repos. Shared by `compare` and `status`."""
+) -> tuple[RunSummary, list[tuple[RepoRef, RepopulseError]]]:
+    """Fetch and score many repos. Shared by `compare` and `status`."""
     token = _get_token()
     # Progress bar on stderr; `transient` makes it disappear once finished.
     with Progress(
@@ -141,13 +154,31 @@ def _check_many(
         for r in results
         if r.snapshot is not None
     ]
-    if scored:
-        console.print(render.compare_table(scored, now, settings.thresholds))
-
     errors = [(r.ref, r.error) for r in results if r.error is not None]
     for ref, error in errors:
         err_console.print(f"[bold red]✖ {ref}:[/] {error}")
-    return [report for _, report in scored], errors
+    return build_run(scored, errors, now, settings.thresholds), errors
+
+
+def _emit(run: RunSummary, fmt: OutputFormat, out: Path | None, *, detailed: bool) -> None:
+    """Render the results in the chosen format and send them to the screen or a file."""
+    output = RENDERERS[fmt].render(run, detailed=detailed)
+    if out is None:
+        if isinstance(output, str):
+            typer.echo(output)  # plain text (JSON/Markdown): no colours, no line wrapping
+        else:
+            console.print(output)
+        return
+    try:
+        with out.open("w", encoding="utf-8") as file:
+            if isinstance(output, str):
+                file.write(output + "\n")
+            else:  # a Rich table into a file: wide enough, and without colour codes
+                Console(file=file, width=120, color_system=None).print(output)
+    except OSError as exc:
+        err_console.print(f"[bold red]error:[/] could not write {out}: {exc.strerror}")
+        raise typer.Exit(code=2) from exc
+    err_console.print(f"[green]✔[/] Wrote {out}")
 
 
 # ---------- commands ----------
@@ -164,6 +195,8 @@ def repo(
             help="Repository, e.g. encode/httpx or a github.com URL.",
         ),
     ],
+    fmt: FormatOption = OutputFormat.TABLE,
+    out: OutOption = None,
 ) -> None:
     """Show a health snapshot of one repository."""
     settings = _load_settings()
@@ -171,7 +204,8 @@ def repo(
     snapshot = _run(_fetch_one(ref, token, _make_cache(ctx, settings)))
     now = datetime.now(UTC)  # read the clock once, here, and pass it down
     report = health.score(snapshot, now, settings.thresholds)
-    console.print(render.snapshot_view(snapshot, report, now))
+    run = build_run([(snapshot, report)], [], now, settings.thresholds)
+    _emit(run, fmt, out, detailed=True)
 
 
 @app.command()
@@ -185,6 +219,8 @@ def compare(
         int | None,
         typer.Option("--concurrency", "-c", min=1, max=32, help="Repos fetched at the same time."),
     ] = None,
+    fmt: FormatOption = OutputFormat.TABLE,
+    out: OutOption = None,
 ) -> None:
     """Compare several repositories side by side, healthiest first.
 
@@ -192,9 +228,10 @@ def compare(
     """
     refs = [_parse_repo_ref(text) for text in repos]
     settings = _load_settings()
-    _, errors = _check_many(
+    run, errors = _check_many(
         refs, settings, _make_cache(ctx, settings), concurrency or settings.max_concurrency
     )
+    _emit(run, fmt, out, detailed=False)
     if errors:
         # Some repos could not be checked: tell scripts something went wrong.
         raise typer.Exit(code=max(error.exit_code for _, error in errors))
@@ -212,6 +249,8 @@ def status(
             help="Exit with code 1 if any repo scores below this (handy in CI).",
         ),
     ] = None,
+    fmt: FormatOption = OutputFormat.TABLE,
+    out: OutOption = None,
 ) -> None:
     """Check every repository on your watchlist."""
     settings = _load_settings()
@@ -222,14 +261,13 @@ def status(
         raise typer.Exit(code=2)
 
     refs = [RepoRef.parse(name) for name in settings.watchlist]  # already validated
-    reports, errors = _check_many(
-        refs, settings, _make_cache(ctx, settings), settings.max_concurrency
-    )
+    run, errors = _check_many(refs, settings, _make_cache(ctx, settings), settings.max_concurrency)
+    _emit(run, fmt, out, detailed=False)
     if errors:
         raise typer.Exit(code=max(error.exit_code for _, error in errors))
 
     if fail_under is not None:
-        below = sorted(r for r in reports if r.score < fail_under)
+        below = [r for r in run.repos if r.score < fail_under]
         if below:
             names = ", ".join(f"{r.full_name} ({r.score})" for r in below)
             err_console.print(f"[bold red]✖ Below {fail_under}:[/] {names}")

@@ -1,4 +1,4 @@
-"""The "presenter": turns our data into something nice to look at in the terminal."""
+"""Terminal drawing helpers (Rich): the panel for one repo and the table for many."""
 
 from datetime import datetime
 
@@ -7,10 +7,10 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from repopulse.health import HealthReport, Level, Thresholds, count_stale_prs
-from repopulse.models import Snapshot, WorkflowRun
+from repopulse.health import CI_FAILED, Level
+from repopulse.summary import CISummary, RepoSummary
 
-_ICONS = {Level.GOOD: "[green]✔[/]", Level.WARN: "[yellow]⚠[/]", Level.BAD: "[red]✖[/]"}
+ICONS = {Level.GOOD: "[green]✔[/]", Level.WARN: "[yellow]⚠[/]", Level.BAD: "[red]✖[/]"}
 
 
 def time_ago(moment: datetime | None, now: datetime) -> str:
@@ -52,9 +52,20 @@ def score_style(score: int) -> str:
     return "bold red"
 
 
-def snapshot_view(snap: Snapshot, report: HealthReport, now: datetime) -> Panel:
+def ci_cell(ci: CISummary | None) -> str:
+    if ci is None:
+        return "[dim]?[/]"
+    if ci.conclusion == "success":
+        return "[green]✔[/]"
+    if ci.conclusion is None:
+        return "[cyan]…[/]"  # still running
+    if ci.conclusion in CI_FAILED:
+        return "[red]✖[/]"
+    return f"[yellow]{ci.conclusion}[/]"
+
+
+def repo_panel(repo: RepoSummary, now: datetime) -> Panel:
     """A boxed summary of one repository: facts on top, score and findings below."""
-    repo = snap.repo
     facts = Table.grid(padding=(0, 2))
     facts.add_column(style="bold cyan", justify="right")
     facts.add_column()
@@ -63,53 +74,35 @@ def snapshot_view(snap: Snapshot, report: HealthReport, now: datetime) -> Panel:
         facts.add_row("About", repo.description)
     facts.add_row("Stars", f"{repo.stars:,}")
     facts.add_row("Forks", f"{repo.forks:,}")
-    issues = snap.open_issues
+    issues = repo.open_issues
     facts.add_row("Open issues", f"{issues:,}" if issues is not None else "unknown")
-    prs = f"{len(snap.open_prs):,}{'+' if snap.open_prs_capped else ''}"
-    facts.add_row("Open PRs", prs)
+    facts.add_row("Open PRs", f"{repo.open_prs:,}{'+' if repo.open_prs_capped else ''}")
     facts.add_row("Last push", time_ago(repo.pushed_at, now))
-    release = snap.latest_release
+    release = repo.latest_release
     facts.add_row(
         "Latest release",
-        f"{release.tag_name} ({time_ago(release.published_at, now)})" if release else "none",
+        f"{release.tag} ({time_ago(release.published_at, now)})" if release else "none",
     )
     facts.add_row("Default branch", repo.default_branch)
-    facts.add_row("License", repo.license.spdx_id or repo.license.name if repo.license else "none")
+    facts.add_row("License", repo.license or "none")
 
     score_line = Text.assemble(
-        ("Health score: ", "bold"), (f"{report.score}/100", score_style(report.score))
+        ("Health score: ", "bold"), (f"{repo.score}/100", score_style(repo.score))
     )
     findings = Table.grid(padding=(0, 1))
-    for finding in report.findings:
-        findings.add_row(_ICONS[finding.level], finding.message)
+    for finding in repo.findings:
+        findings.add_row(ICONS[Level(finding.level)], finding.message)
 
     return Panel(
         Group(facts, Text(), score_line, findings),
         title=f"[bold]{repo.full_name}[/]",
-        subtitle=repo.html_url,
+        subtitle=repo.url,
         expand=False,
     )
 
 
-def ci_cell(run: WorkflowRun | None) -> str:
-    if run is None:
-        return "[dim]?[/]"
-    if run.conclusion == "success":
-        return "[green]✔[/]"
-    if run.conclusion is None:
-        return "[cyan]…[/]"  # still running
-    if run.conclusion in {"failure", "timed_out", "startup_failure"}:
-        return "[red]✖[/]"
-    return f"[yellow]{run.conclusion}[/]"
-
-
-def compare_table(
-    scored: list[tuple[Snapshot, HealthReport]],
-    now: datetime,
-    thresholds: Thresholds | None = None,
-) -> Table:
-    """One row per repo, healthiest first. `scored` holds (snapshot, report) pairs."""
-    t = thresholds or Thresholds()
+def compare_table(repos: list[RepoSummary], now: datetime) -> Table:
+    """One row per repo, in the order given (RunSummary keeps them healthiest first)."""
     table = Table(title="Repository health", title_justify="left")
     table.add_column("#", justify="right", style="dim")
     table.add_column("Repo", style="bold", no_wrap=True)  # never split a repo name
@@ -121,23 +114,21 @@ def compare_table(
     table.add_column("Stale PRs", justify="right")
     table.add_column("CI", justify="center")
 
-    ranked = sorted(scored, key=lambda pair: pair[1], reverse=True)  # uses HealthReport.__lt__
-    for rank, (snap, report) in enumerate(ranked, start=1):
-        if report.archived:
+    for rank, repo in enumerate(repos, start=1):
+        if repo.archived:
             score = "[bold red]archived[/]"
         else:
-            score = f"[{score_style(report.score)}]{report.score}[/]"
-        release = snap.latest_release
-        stale = count_stale_prs(snap, now, t)
+            score = f"[{score_style(repo.score)}]{repo.score}[/]"
+        release = repo.latest_release
         table.add_row(
             str(rank),
-            snap.repo.full_name,
+            repo.full_name,
             score,
-            f"{snap.repo.stars:,}",
-            short_age(snap.repo.pushed_at, now),
+            f"{repo.stars:,}",
+            short_age(repo.pushed_at, now),
             short_age(release.published_at, now) if release else "[dim]none[/]",
-            f"{len(snap.open_prs):,}{'+' if snap.open_prs_capped else ''}",
-            f"[yellow]{stale}[/]" if stale else "0",
-            ci_cell(snap.latest_ci_run),
+            f"{repo.open_prs:,}{'+' if repo.open_prs_capped else ''}",
+            f"[yellow]{repo.stale_prs}[/]" if repo.stale_prs else "0",
+            ci_cell(repo.ci),
         )
     return table

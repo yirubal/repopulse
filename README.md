@@ -30,6 +30,20 @@ repopulse compare encode/httpx psf/requests aio-libs/aiohttp pallets/flask
 └───┴──────────────────┴───────┴────────┴────────┴─────────┴──────────┴───────────┴────┘
 ```
 
+### Output formats
+
+Every command accepts `--format/-f table|json|markdown` and `--out/-o FILE`:
+
+```bash
+repopulse status -f markdown -o report.md           # a report for a README, issue or Slack
+repopulse repo encode/httpx -f json | jq '.repos[0].score'
+```
+
+The JSON shape is the same for one repo or many: `{tool, generated_at, repos: [...], errors: [...]}`,
+with repos ordered healthiest first. Results go to stdout; progress and warnings go to stderr,
+so piping is always safe. Colours are turned off automatically when output isn't a terminal
+or when `NO_COLOR` is set.
+
 ### Watchlist and CI gate
 
 ```bash

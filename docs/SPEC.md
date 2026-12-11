@@ -64,7 +64,9 @@ src/repopulse/
   service.py      fetch_snapshot(ref), fetch_many(refs): concurrency + partial-failure handling
   health.py       pure scoring rules
   cache.py        on-disk JSON cache with TTL (ETag support as stretch)
-  render.py       Renderer protocol + TableRenderer / JsonRenderer / MarkdownRenderer
+  summary.py      RunSummary / RepoSummary: results as plain data, shared by all formats
+  formats.py      Renderer protocol + TableRenderer / JsonRenderer / MarkdownRenderer
+  render.py       Rich drawing helpers (panel, table, ages, colours)
   errors.py       domain exceptions and their exit codes
 tests/
   fixtures/       recorded API JSON responses
@@ -154,6 +156,7 @@ and no module imports `cli`. Because `health.py` contains no I/O, it can be test
 
 **M5: Output formats**
 - The `Renderer` protocol is implemented as table, JSON and Markdown renderers. `--out` writes to a file.
+- All formats read one data model, `summary.RunSummary` (Snapshot + HealthReport → RepoSummary). JSON is that model serialised, so its shape is documented and stable.
 - stdout and stderr are kept separate, and `NO_COLOR` is respected.
 - Tests: the JSON output parses and validates against the models; Markdown output is checked against expected output.
 
