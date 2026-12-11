@@ -62,3 +62,40 @@ async def test_timeout_becomes_network_error(respx_mock: respx.MockRouter) -> No
     async with GitHubClient() as github:
         with pytest.raises(NetworkError, match="did not answer in time"):
             await github.get_repo(REF)
+
+
+def _pr_json(number: int) -> dict[str, object]:
+    return {
+        "number": number,
+        "title": f"PR {number}",
+        "updated_at": "2026-12-01T00:00:00Z",
+        "html_url": f"https://github.com/encode/httpx/pull/{number}",
+    }
+
+
+def _page(numbers: list[int], next_page: int | None) -> httpx.Response:
+    headers = {}
+    if next_page is not None:
+        headers["Link"] = f'<{URL}/pulls?state=open&per_page=100&page={next_page}>; rel="next"'
+    return httpx.Response(200, json=[_pr_json(n) for n in numbers], headers=headers)
+
+
+async def test_pagination_follows_link_headers(respx_mock: respx.MockRouter) -> None:
+    route = respx_mock.get(path="/repos/encode/httpx/pulls").mock(
+        side_effect=[_page([1, 2], 2), _page([3, 4], 3), _page([5], None)]
+    )
+    async with GitHubClient() as github:
+        prs = await github.list_open_prs(REF)
+    assert [p.number for p in prs] == [1, 2, 3, 4, 5]
+    assert route.call_count == 3
+    assert route.calls[2].request.url.params["page"] == "3"
+
+
+async def test_pagination_stops_at_max_pages(respx_mock: respx.MockRouter) -> None:
+    route = respx_mock.get(path="/repos/encode/httpx/pulls").mock(
+        side_effect=[_page([n], n + 1) for n in range(1, 10)]
+    )
+    async with GitHubClient() as github:
+        prs = await github.list_open_prs(REF, limit=200)  # 200 / 100 per page = 2 pages
+    assert len(prs) == 2
+    assert route.call_count == 2

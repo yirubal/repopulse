@@ -7,11 +7,12 @@ from typing import Annotated
 import typer
 from rich.console import Console
 
-from repopulse import __version__, render
+from repopulse import __version__, health, render
 from repopulse.auth import resolve_token
 from repopulse.errors import RepopulseError
 from repopulse.github import GitHubClient
-from repopulse.models import Repo, RepoRef
+from repopulse.models import RepoRef, Snapshot
+from repopulse.service import fetch_snapshot
 
 app = typer.Typer(
     help="Check the health (the 'pulse') of GitHub repositories.",
@@ -68,15 +69,17 @@ def repo(
             "(60 requests/hour). Run `gh auth login` or set GITHUB_TOKEN."
         )
     try:
-        data = asyncio.run(_fetch_repo(ref, token))
+        snapshot = asyncio.run(_fetch(ref, token))
     except RepopulseError as exc:
         err_console.print(f"[bold red]error:[/] {exc}")
         raise typer.Exit(code=exc.exit_code) from exc
 
-    console.print(render.repo_panel(data, now=datetime.now(UTC)))
+    now = datetime.now(UTC)  # the only place we read the clock
+    report = health.score(snapshot, now)
+    console.print(render.snapshot_view(snapshot, report, now))
 
 
-async def _fetch_repo(ref: RepoRef, token: str | None) -> Repo:
+async def _fetch(ref: RepoRef, token: str | None) -> Snapshot:
     # `async with` opens the client and guarantees it is closed afterwards.
     async with GitHubClient(token) as github:
-        return await github.get_repo(ref)
+        return await fetch_snapshot(github, ref)

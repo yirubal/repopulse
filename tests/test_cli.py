@@ -25,12 +25,12 @@ def test_version_prints_version_and_exits_ok() -> None:
     assert __version__ in result.output
 
 
-def test_repo_command_shows_summary(respx_mock: respx.MockRouter, repo_json: Any) -> None:
-    respx_mock.get(URL).mock(return_value=httpx.Response(200, json=repo_json))
+def test_repo_command_shows_summary(github_api: respx.MockRouter, repo_json: Any) -> None:
     result = runner.invoke(app, ["repo", "encode/httpx"])
     assert result.exit_code == 0
     assert "encode/httpx" in result.stdout
     assert f"{repo_json['stargazers_count']:,}" in result.stdout
+    assert "Health score:" in result.stdout
 
 
 def test_repo_command_not_found_exits_3(respx_mock: respx.MockRouter) -> None:
@@ -46,10 +46,9 @@ def test_repo_command_bad_input_exits_2() -> None:
 
 
 def test_anonymous_mode_warns(
-    monkeypatch: pytest.MonkeyPatch, respx_mock: respx.MockRouter, repo_json: Any
+    monkeypatch: pytest.MonkeyPatch, github_api: respx.MockRouter
 ) -> None:
     monkeypatch.setattr(cli, "resolve_token", lambda: None)
-    respx_mock.get(URL).mock(return_value=httpx.Response(200, json=repo_json))
     result = runner.invoke(app, ["repo", "encode/httpx"])
     assert result.exit_code == 0
     assert "anonymous mode" in result.stderr
