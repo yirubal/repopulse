@@ -6,8 +6,6 @@ readme = "README.md"
 authors = [
     { name = "yirubal", email = "yiruubal@gmail.com" }
 ]
-license = "MIT"
-license-files = ["LICENSE"]
 requires-python = ">=3.12"
 keywords = ["github", "cli", "repository", "health", "maintenance", "open-source"]
 classifiers = [

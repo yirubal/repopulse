@@ -2,7 +2,6 @@
 
 [![CI](https://github.com/yirubal/repopulse/actions/workflows/ci.yml/badge.svg)](https://github.com/yirubal/repopulse/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.12%2B-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
 
 **Check the health (the "pulse") of GitHub repositories from your terminal.**
 
@@ -148,13 +147,25 @@ GitHub Release.
 `scripts/bench.py` compares sequential and concurrent fetching against the real API.
 `scripts/screenshot.py` regenerates `docs/demo.svg`.
 
+## Similar tools
+
+repopulse is a learning project, and good tools already exist in this space:
+
+| Tool | Focus | Difference from repopulse |
+|---|---|---|
+| [OpenSSF Scorecard](https://github.com/ossf/scorecard) | Security practices (branch protection, signed releases, dependency pinning), scored 0–10 per check | The industry standard for supply-chain security; repopulse looks at day-to-day maintenance instead |
+| [CLOMonitor](https://clomonitor.io) (CNCF) | Project best practices across a whole organisation | A hosted dashboard for many projects; repopulse is a personal terminal tool |
+| [Is It Maintained?](https://isitmaintained.com) | Issue resolution time and the share of open issues | A website for one project at a time |
+| [gh-score](https://pypi.org/project/gh-score/), [repo-health](https://pypi.org/project/repo-health/) | Repository scoring CLIs | Very similar idea, with different signals and weights |
+| GitHub **Insights → Pulse** / **Community Standards** | Built-in activity summary and checklist | One repo at a time, in the browser, with no score, comparison or CI gate |
+
+What repopulse focuses on: **maintenance signals** (stale PRs, CI on the default branch, release and
+push age), **comparing many repos at once**, a **saved watchlist**, and **`--fail-under` as a CI gate**,
+with JSON and Markdown output for automation.
+
 ## Roadmap
 
 - Smaller downloads (Search API counts or GraphQL) for repos with many pull requests
 - ETag conditional requests (a 304 doesn't count against the rate limit)
 - `status --live`: a dashboard that refreshes itself
 - Expose `repo` and `compare` as MCP tools
-
-## License
-
-[MIT](LICENSE)
