@@ -1,8 +1,9 @@
 """The "messenger": the only part of repopulse that talks to GitHub over the network."""
 
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Self
+from typing import Any, Self
 
 import httpx
 
@@ -14,9 +15,11 @@ from repopulse.errors import (
     RateLimitError,
     RepoNotFoundError,
 )
-from repopulse.models import Repo, RepoRef
+from repopulse.models import PullRequest, Release, Repo, RepoRef, WorkflowRun
 
 API_URL = "https://api.github.com"
+PAGE_SIZE = 100  # the most items GitHub returns per page
+QueryParams = dict[str, str | int]
 
 
 class GitHubClient:
@@ -27,7 +30,7 @@ class GitHubClient:
     """
 
     def __init__(
-        self, token: str | None = None, *, base_url: str = API_URL, timeout: float = 10.0
+        self, token: str | None = None, *, base_url: str = API_URL, timeout: float = 20.0
     ) -> None:
         headers = {
             "Accept": "application/vnd.github+json",
@@ -59,11 +62,63 @@ class GitHubClient:
         self._raise_for_unexpected(response)
         return Repo.model_validate(response.json())
 
+    async def get_latest_release(self, ref: RepoRef) -> Release | None:
+        """The newest published release, or None if the repo has never made one."""
+        response = await self._get(f"/repos/{ref.owner}/{ref.name}/releases/latest")
+        if response.status_code == 404:  # 404 here just means "no releases yet"
+            return None
+        self._raise_for_unexpected(response)
+        return Release.model_validate(response.json())
+
+    async def list_open_prs(self, ref: RepoRef, *, limit: int = 1000) -> list[PullRequest]:
+        """All open pull requests, up to `limit` (big repos can have thousands)."""
+        path = f"/repos/{ref.owner}/{ref.name}/pulls"
+        params: QueryParams = {"state": "open", "per_page": PAGE_SIZE}
+        max_pages = max(1, limit // PAGE_SIZE)
+        return [
+            PullRequest.model_validate(item)
+            async for item in self.paginate(path, params, max_pages=max_pages)
+        ]
+
+    async def get_latest_ci_run(self, ref: RepoRef, branch: str) -> WorkflowRun | None:
+        """The most recent GitHub Actions run triggered by a push to `branch`, if any."""
+        response = await self._get(
+            f"/repos/{ref.owner}/{ref.name}/actions/runs",
+            # event=push skips bot jobs (e.g. code-review bots) that aren't the real CI
+            params={"branch": branch, "event": "push", "per_page": 1},
+        )
+        if response.status_code == 404:  # Actions disabled for this repo
+            return None
+        self._raise_for_unexpected(response)
+        runs = response.json().get("workflow_runs", [])
+        return WorkflowRun.model_validate(runs[0]) if runs else None
+
+    async def paginate(
+        self, path: str, params: QueryParams | None = None, *, max_pages: int = 10
+    ) -> AsyncIterator[Any]:
+        """Yield every item from a paginated list endpoint, one page at a time.
+
+        This is an *async generator*: the caller writes `async for item in github.paginate(...)`
+        and we only fetch the next page when they have consumed the current one.
+        GitHub tells us where the next page is in the `Link` response header.
+        """
+        url: str | None = path
+        pages = 0
+        while url is not None and pages < max_pages:
+            # The "next" URL from GitHub already contains the query string, so params
+            # are only sent with the first request.
+            response = await self._get(url, params=params if pages == 0 else None)
+            self._raise_for_unexpected(response)
+            for item in response.json():
+                yield item
+            pages += 1
+            url = response.links.get("next", {}).get("url")
+
     # --- internals ---
-    async def _get(self, path: str) -> httpx.Response:
+    async def _get(self, path: str, params: QueryParams | None = None) -> httpx.Response:
         """GET a path; turn low-level failures into our own friendly errors."""
         try:
-            response = await self._http.get(path)
+            response = await self._http.get(path, params=params)
         except httpx.TimeoutException as exc:
             raise NetworkError("GitHub did not answer in time. Try again.") from exc
         except httpx.HTTPError as exc:

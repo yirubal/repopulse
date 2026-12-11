@@ -62,3 +62,49 @@ class Repo(BaseModel):
     default_branch: str
     pushed_at: datetime | None = None
     license: License | None = None
+
+
+class Release(BaseModel):
+    """`GET /repos/{owner}/{name}/releases/latest`"""
+
+    tag_name: str
+    name: str | None = None
+    published_at: datetime | None = None
+    html_url: str
+
+
+class PullRequest(BaseModel):
+    """One item of `GET /repos/{owner}/{name}/pulls`"""
+
+    number: int
+    title: str
+    updated_at: datetime
+    draft: bool = False
+    html_url: str
+
+
+class WorkflowRun(BaseModel):
+    """One GitHub Actions run (`GET /repos/{owner}/{name}/actions/runs`)."""
+
+    name: str | None = None
+    status: str | None = None  # queued / in_progress / completed
+    conclusion: str | None = None  # success / failure / cancelled / ... (None while running)
+    html_url: str
+    created_at: datetime
+
+
+class Snapshot(BaseModel):
+    """Everything we fetched about one repo, bundled together for scoring and display."""
+
+    repo: Repo
+    latest_release: Release | None
+    open_prs: list[PullRequest]
+    open_prs_capped: bool  # True if the repo has more open PRs than we were willing to fetch
+    latest_ci_run: WorkflowRun | None
+
+    @property
+    def open_issues(self) -> int | None:
+        """Real issues only (GitHub's count includes PRs). None if we could not count all PRs."""
+        if self.open_prs_capped:
+            return None
+        return max(0, self.repo.open_issues_and_prs - len(self.open_prs))
