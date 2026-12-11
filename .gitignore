@@ -8,3 +8,8 @@ wheels/
 
 # Virtual environments
 .venv
+
+# test / coverage output
+.coverage
+htmlcov/
+.pytest_cache/

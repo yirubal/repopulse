@@ -161,9 +161,11 @@ and no module imports `cli`. Because `health.py` contains no I/O, it can be test
 - Tests: the JSON output parses and validates against the models; Markdown output is checked against expected output.
 
 **M6: Polish and ship v0.1.0**
-- Coverage is at least 80%, and mypy and ruff are both clean.
-- The README has install steps, usage examples, a mermaid architecture diagram, a demo GIF (made with `vhs`),
-  a CI badge and a "Design decisions" section.
+- Coverage is at least 80%, and mypy and ruff are both clean. CI enforces the 80% minimum and checks that the package builds.
+- The README has install steps, usage examples, a mermaid architecture diagram, a demo image
+  (an SVG made by `scripts/screenshot.py` with Rich's `save_svg`, instead of a `vhs` GIF), a CI badge and a "Design decisions" section.
+- No license for now (owner's decision). `CHANGELOG.md`, and the version is defined only in `pyproject.toml` (`importlib.metadata`).
+- `.github/workflows/release.yml`: pushing a `v*` tag checks that the tag matches the version, runs the tests, builds the package and publishes a GitHub Release with notes from the CHANGELOG.
 - The `v0.1.0` tag is pushed and a GitHub Release is published.
 
 ## 7. Stretch (after v0.1)

@@ -67,16 +67,27 @@ def _days_since(moment: datetime, now: datetime) -> int:
     return (now - moment).days
 
 
+def _days(count: int) -> str:
+    """'1 day', '2 days' (and 'today' for 0)."""
+    if count == 0:
+        return "today"
+    return f"{count} day{'s' if count != 1 else ''}"
+
+
+def _ago(count: int) -> str:
+    return "today" if count == 0 else f"{_days(count)} ago"
+
+
 def check_activity(snap: Snapshot, now: datetime, t: Thresholds) -> list[Finding]:
     pushed = snap.repo.pushed_at
     if pushed is None:
         return [Finding(Level.BAD, "Nothing has ever been pushed", 30)]
     days = _days_since(pushed, now)
     if days > t.inactive_days:
-        return [Finding(Level.BAD, f"No pushes for {days} days", 30)]
+        return [Finding(Level.BAD, f"No pushes for {_days(days)}", 30)]
     if days > t.inactive_days // 2:
-        return [Finding(Level.WARN, f"Last push was {days} days ago", 10)]
-    return [Finding(Level.GOOD, f"Active: last push {days} days ago")]
+        return [Finding(Level.WARN, f"Last push was {_ago(days)}", 10)]
+    return [Finding(Level.GOOD, f"Active: last push {_ago(days)}")]
 
 
 def check_release(snap: Snapshot, now: datetime, t: Thresholds) -> list[Finding]:
@@ -85,8 +96,8 @@ def check_release(snap: Snapshot, now: datetime, t: Thresholds) -> list[Finding]
         return [Finding(Level.WARN, "No releases published", 10)]
     days = _days_since(release.published_at, now)
     if days > t.release_stale_days:
-        return [Finding(Level.WARN, f"Latest release {release.tag_name} is {days} days old", 15)]
-    return [Finding(Level.GOOD, f"Recent release: {release.tag_name} ({days} days ago)")]
+        return [Finding(Level.WARN, f"Latest release {release.tag_name} is {_days(days)} old", 15)]
+    return [Finding(Level.GOOD, f"Recent release: {release.tag_name} ({_ago(days)})")]
 
 
 def count_stale_prs(snap: Snapshot, now: datetime, t: Thresholds) -> int:
