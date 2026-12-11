@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -8,6 +9,7 @@ from typer.testing import CliRunner
 from repopulse import __version__, cli
 from repopulse.cli import app
 from repopulse.github import API_URL
+from tests.conftest import load_fixture
 
 runner = CliRunner()
 URL = f"{API_URL}/repos/encode/httpx"
@@ -73,3 +75,76 @@ def test_compare_partial_failure_still_shows_good_repos(github_api: respx.MockRo
 def test_compare_bad_input_exits_2() -> None:
     result = runner.invoke(app, ["compare", "encode/httpx", "oops"])
     assert result.exit_code == 2
+
+
+# ---- watchlist / status / cache ----
+
+
+def test_watchlist_add_show_remove() -> None:
+    result = runner.invoke(app, ["watchlist", "add", "encode/httpx", "psf/requests"])
+    assert result.exit_code == 0
+    assert "+ encode/httpx" in result.stdout
+
+    result = runner.invoke(app, ["watchlist", "add", "https://github.com/encode/httpx"])
+    assert "already on the list" in result.stdout
+
+    result = runner.invoke(app, ["watchlist", "show"])
+    assert "1. encode/httpx" in result.stdout
+    assert "2. psf/requests" in result.stdout
+
+    result = runner.invoke(app, ["watchlist", "remove", "psf/requests", "x/y"])
+    assert "- psf/requests" in result.stdout
+    assert "was not on the list" in result.stdout
+
+
+def test_status_with_empty_watchlist_exits_2() -> None:
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 2
+    assert "watchlist is empty" in result.stderr
+
+
+def test_status_checks_the_watchlist(github_api: respx.MockRouter) -> None:
+    runner.invoke(app, ["watchlist", "add", "encode/httpx"])
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 0
+    assert "encode/httpx" in result.stdout
+
+
+@pytest.mark.parametrize(("threshold", "exit_code"), [(0, 0), (90, 1)])
+def test_status_fail_under(github_api: respx.MockRouter, threshold: int, exit_code: int) -> None:
+    # Failing CI costs 25 points, so the score is at most 75 whatever the date is.
+    failed_run = {
+        "workflow_runs": [
+            {**load_fixture("runs_httpx.json")["workflow_runs"][0], "conclusion": "failure"}
+        ]
+    }
+    github_api.get(path="/repos/encode/httpx/actions/runs").mock(
+        return_value=httpx.Response(200, json=failed_run)
+    )
+    runner.invoke(app, ["watchlist", "add", "encode/httpx"])
+    result = runner.invoke(app, ["status", "--fail-under", str(threshold)])
+    assert result.exit_code == exit_code
+
+
+def test_second_run_uses_cache_and_no_cache_skips_it(github_api: respx.MockRouter) -> None:
+    repo_route = github_api.routes[0]
+    runner.invoke(app, ["repo", "encode/httpx"])
+    runner.invoke(app, ["repo", "encode/httpx"])
+    assert repo_route.call_count == 1  # second run answered from the cache
+    runner.invoke(app, ["--no-cache", "repo", "encode/httpx"])
+    assert repo_route.call_count == 2
+
+
+def test_cache_clear(github_api: respx.MockRouter) -> None:
+    runner.invoke(app, ["repo", "encode/httpx"])
+    result = runner.invoke(app, ["cache", "clear"])
+    assert result.exit_code == 0
+    assert "Removed 4 saved answers" in result.stdout
+
+
+def test_broken_config_exits_2(isolated_dirs: Path) -> None:
+    (isolated_dirs / "config").mkdir()
+    (isolated_dirs / "config" / "config.toml").write_text("stale_pr_dayz = 7")
+    result = runner.invoke(app, ["watchlist", "show"])
+    assert result.exit_code == 2
+    assert "stale_pr_dayz" in result.stderr

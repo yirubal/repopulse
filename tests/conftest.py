@@ -1,6 +1,7 @@
 """Shared test helpers (pytest loads this file automatically)."""
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -90,3 +91,17 @@ def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
     monkeypatch.setattr("repopulse.retry._sleep", fake_sleep)
     return delays
+
+
+@pytest.fixture(autouse=True)
+def isolated_dirs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Point the config file and cache at a temporary folder for every test.
+
+    Without this, tests would read and write YOUR real ~/.config and ~/.cache.
+    """
+    monkeypatch.setattr("repopulse.config.config_dir", lambda: tmp_path / "config")
+    monkeypatch.setattr("repopulse.config.cache_dir", lambda: tmp_path / "cache")
+    for name in list(os.environ):
+        if name.startswith("REPOPULSE_"):
+            monkeypatch.delenv(name)
+    return tmp_path
